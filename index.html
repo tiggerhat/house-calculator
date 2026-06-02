@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>购房财务试算器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    [v-cloak] { display: none; }
+  </style>
+</head>
+<body class="bg-stone-50/60 min-h-screen text-stone-800">
+  <div id="app" v-cloak class="container mx-auto px-4 py-8">
+    <div class="flex flex-col md:flex-row justify-between items-end md:items-center mb-8 gap-4">
+      <div>
+        <h1 class="text-3xl font-extrabold text-stone-900 tracking-tight flex items-center gap-2">
+          购房财务试算器
+        </h1>
+        <p class="text-stone-500 mt-2">评估你的购房资金流与还款压力</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <!-- 另存为新方案 -->
+        <button @click="saveAsNewScenario" class="h-10 py-2 px-4 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-sm font-semibold transition-all shadow-sm flex items-center gap-1.5 outline-none">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+          </svg>
+          另存方案
+        </button>
+        <button @click="resetToDefault" class="text-sm text-stone-500 hover:text-stone-700 font-semibold transition-colors">重置默认</button>
+      </div>
+    </div>
+
+    <!-- 方案记录看板 -->
+    <div class="bg-white rounded-xl shadow-sm border border-stone-200 p-4 mb-8">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-stone-400 tracking-wider uppercase">方案记录</span>
+          <span class="text-[10px] text-stone-400 bg-stone-100 py-0.5 px-1.5 rounded-full font-bold">
+            {{ scenarios.length }} 套方案已存
+          </span>
+        </div>
+        <div class="flex flex-wrap gap-2 md:justify-end flex-1 w-full">
+          <div v-for="scen in scenarios" :key="scen.id"
+               class="flex items-center gap-2.5 py-2 px-4 rounded-lg border text-sm transition-all shadow-sm select-none"
+               :class="currentScenarioId === scen.id ? 'bg-amber-50/70 border-amber-300/80 text-amber-900 font-semibold shadow-inner' : 'bg-stone-50 border-stone-200/80 text-stone-600 hover:bg-stone-100/50 hover:text-stone-900 cursor-pointer'">
+            <!-- 方案名称点击 -->
+            <span @click="selectScenario(scen.id)" class="outline-none">{{ scen.name }}</span>
+
+            <!-- 当前选中方案的操作小按钮 -->
+            <template v-if="currentScenarioId === scen.id">
+              <button @click.stop="renameScenario(scen)" class="text-amber-600 hover:text-amber-900 transition-colors focus:outline-none" title="重命名方案">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                </svg>
+              </button>
+              <button v-if="scenarios.length > 1" @click.stop="deleteScenario(scen.id)" class="text-stone-400 hover:text-stone-600 transition-colors focus:outline-none" title="删除方案">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+      <!-- 资产总计 (收入/资产流：使用雅致金沙暖色) -->
+      <div class="bg-amber-50/20 rounded-xl shadow-sm border border-amber-200/50 p-6 relative overflow-hidden">
+        <h3 class="text-xs font-bold text-amber-800 tracking-wider uppercase mb-1">资产总计</h3>
+        <p class="text-3xl font-extrabold text-stone-900">¥{{ formatMoney(totalAssets) }}</p>
+      </div>
+      <!-- 一次性支出总计 (支出流：使用冷静石暖灰色) -->
+      <div class="bg-stone-100/50 rounded-xl shadow-sm border border-stone-200 p-6 relative overflow-hidden">
+        <h3 class="text-xs font-bold text-stone-500 tracking-wider uppercase mb-1">一次性支出总计</h3>
+        <p class="text-3xl font-extrabold text-stone-900">¥{{ formatMoney(totalOneTimeExpenses) }}</p>
+      </div>
+      <div class="rounded-xl shadow-sm border p-6 relative overflow-hidden transition-all duration-300"
+           :class="totalBalance >= 0 ? 'bg-amber-50/40 border-amber-200' : 'bg-stone-100 border-stone-300'">
+        <h3 class="text-xs font-bold tracking-wider uppercase mb-1" :class="totalBalance >= 0 ? 'text-amber-800' : 'text-stone-500'">
+          购房总结余 <span class="text-[10px] font-normal opacity-75">(资产 - 支出)</span>
+        </h3>
+        <p class="text-3.5xl font-black tracking-tight" :class="totalBalance >= 0 ? 'text-amber-700' : 'text-stone-800'">
+          ¥{{ formatMoney(totalBalance) }}
+        </p>
+      </div>
+      <div class="rounded-xl shadow-sm border p-6 relative overflow-hidden transition-all duration-300"
+           :class="monthlyBalance >= 0 ? 'bg-amber-50/40 border-amber-200' : 'bg-stone-100 border-stone-300'">
+        <h3 class="text-xs font-bold tracking-wider uppercase mb-1" :class="monthlyBalance >= 0 ? 'text-amber-800' : 'text-stone-500'">
+          月度结余 <span class="text-[10px] font-normal opacity-75">(收入 - 支出)</span>
+        </h3>
+        <p class="text-3.5xl font-black tracking-tight" :class="monthlyBalance >= 0 ? 'text-amber-700' : 'text-stone-800'">
+          ¥{{ formatMoney(monthlyBalance) }}
+        </p>
+      </div>
+    </div>
+
+    <!-- 房贷计算器模块 -->
+    <div class="bg-white rounded-xl shadow-sm border border-stone-200 p-6 mb-8">
+      <div class="flex justify-between items-center border-b border-stone-100 pb-4 mb-6">
+        <div class="flex items-center gap-3">
+          <div class="p-2 bg-amber-50 text-amber-700 rounded-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-xl font-bold text-stone-900">房贷计算器</h2>
+            <p class="text-sm text-stone-500 mt-0.5">快捷估算购房月供与利息支出</p>
+          </div>
+        </div>
+        <!-- 自动同步开关 -->
+        <div class="flex items-center gap-2" v-if="currentData.loanCalculator">
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input type="checkbox" v-model="currentData.loanCalculator.autoSync" class="sr-only peer">
+            <div class="w-11 h-6 bg-stone-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-amber-500/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600"></div>
+            <span class="ml-2 text-sm font-semibold" :class="currentData.loanCalculator.autoSync ? 'text-amber-700' : 'text-stone-500'">
+              {{ currentData.loanCalculator.autoSync ? '已开启自动同步' : '已关闭同步' }}
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-8" v-if="currentData.loanCalculator">
+        <!-- 左侧：房贷输入项 -->
+        <div class="lg:col-span-2 space-y-5">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- 房屋总价 -->
+            <div>
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5 flex justify-between">
+                <span>房屋总价 (元)</span>
+                <span class="text-xs text-amber-700 font-normal">相当于 ¥{{ formatMoney(currentData.loanCalculator.housePrice / 10000) }} 万</span>
+              </label>
+              <div class="relative rounded-md shadow-sm">
+                <input type="number" v-model.number="currentData.loanCalculator.housePrice" class="w-full h-11 border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-3 border outline-none text-sm transition-all" placeholder="输入房屋总价">
+              </div>
+            </div>
+
+            <!-- 首付比例 -->
+            <div>
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5 flex justify-between">
+                <span>首付比例 (%)</span>
+                <span class="text-xs text-stone-500 font-normal">自定义比例，最低 15%</span>
+              </label>
+              <div class="flex">
+                <input type="number" step="0.1" min="15" max="99" v-model.number="currentData.loanCalculator.downPaymentPercent" class="flex-1 h-11 border-stone-300 rounded-l-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-3 border-y border-l outline-none text-sm transition-all" placeholder="最小 15">
+                <select @change="currentData.loanCalculator.downPaymentPercent = Number($event.target.value)" class="w-20 h-11 border-stone-300 rounded-r-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-1 bg-stone-50 border outline-none text-xs transition-all">
+                  <option value="">快速</option>
+                  <option value="15">15%</option>
+                  <option value="20">20%</option>
+                  <option value="30">30%</option>
+                  <option value="40">40%</option>
+                  <option value="50">50%</option>
+                  <option value="60">60%</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 首付金额 -->
+            <div>
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5 flex justify-between">
+                <span>首付金额 (元)</span>
+                <span class="text-xs text-amber-700 font-normal">相当于 ¥{{ formatMoney(currentData.loanCalculator.downPaymentAmount / 10000) }} 万</span>
+              </label>
+              <input type="number" v-model.number="currentData.loanCalculator.downPaymentAmount" class="w-full h-11 border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-3 border outline-none text-sm transition-all" placeholder="输入首付金额">
+            </div>
+
+            <!-- 贷款总额 (只读，自动计算) -->
+            <div>
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5 flex justify-between">
+                <span>贷款总额 (元)</span>
+                <span class="text-xs text-amber-700 font-normal">贷款: ¥{{ formatMoney(currentData.loanCalculator.loanAmount / 10000) }} 万</span>
+              </label>
+              <input type="number" v-model.number="currentData.loanCalculator.loanAmount" class="w-full h-11 border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-3 border bg-stone-50 text-stone-600 outline-none text-sm" readonly>
+            </div>
+
+            <!-- 贷款年限 -->
+            <div>
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5">贷款年限 (年)</label>
+              <select v-model.number="currentData.loanCalculator.loanTermYears" class="w-full h-11 border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-3 bg-white border outline-none text-sm transition-all">
+                <option :value="30">30 年 (360 期)</option>
+                <option :value="25">25 年 (300 期)</option>
+                <option :value="20">20 年 (240 期)</option>
+                <option :value="15">15 年 (180 期)</option>
+                <option :value="10">10 年 (120 期)</option>
+              </select>
+            </div>
+
+            <!-- 贷款年利率 -->
+            <div>
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5 flex justify-between">
+                <span>贷款年利率 (%)</span>
+                <span class="text-xs text-stone-500 font-normal">利率基准选择</span>
+              </label>
+              <div class="flex gap-2">
+                <input type="number" step="0.01" v-model.number="currentData.loanCalculator.interestRate" class="flex-1 h-11 border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-3 border outline-none text-sm transition-all" placeholder="输入年利率">
+                <select @change="currentData.loanCalculator.interestRate = Number($event.target.value)" class="w-28 h-11 border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 px-2 bg-stone-50 border outline-none text-sm transition-all">
+                  <option value="3.1">3.1% 首套LPR</option>
+                  <option value="2.85">2.85% 商公组合</option>
+                  <option value="2.275">2.275% 公积金</option>
+                  <option value="3.5">3.5%</option>
+                  <option value="3.9">3.9%</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- 还款方式 -->
+            <div class="md:col-span-2">
+              <label class="block text-sm font-semibold text-stone-700 mb-1.5">还款方式</label>
+              <div class="grid grid-cols-2 gap-2 bg-stone-100 p-1 rounded-lg h-11">
+                <button type="button" @click="currentData.loanCalculator.repaymentType = 'equal_interest'"
+                        class="h-[34px] flex items-center justify-center text-sm font-medium rounded-md transition-all outline-none"
+                        :class="currentData.loanCalculator.repaymentType === 'equal_interest' ? 'bg-white text-amber-700 shadow-sm font-semibold' : 'text-stone-600 hover:text-stone-900'">
+                  等额本息 (每月固定)
+                </button>
+                <button type="button" @click="currentData.loanCalculator.repaymentType = 'equal_principal'"
+                        class="h-[34px] flex items-center justify-center text-sm font-medium rounded-md transition-all outline-none"
+                        :class="currentData.loanCalculator.repaymentType === 'equal_principal' ? 'bg-white text-amber-700 shadow-sm font-semibold' : 'text-stone-600 hover:text-stone-900'">
+                  等额本金 (每月递减)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧：计算结果展示 -->
+        <div class="bg-stone-50/80 border border-stone-200 rounded-xl p-5 flex flex-col justify-between" v-if="loanResults">
+          <div>
+            <h3 class="text-xs font-bold text-stone-500 tracking-wider uppercase mb-4">房贷结算详情</h3>
+
+            <div class="space-y-4">
+              <!-- 每月还款 -->
+              <div>
+                <span class="text-xs text-stone-500 block">
+                  {{ currentData.loanCalculator.repaymentType === 'equal_interest' ? '每月还款额 (固定)' : '首月还款额 (首月最大值)' }}
+                </span>
+                <span class="text-3xl font-extrabold text-amber-700">¥{{ formatMoney(loanResults.monthlyPayment) }}</span>
+                <span v-if="currentData.loanCalculator.repaymentType === 'equal_principal'" class="text-xs text-stone-500 block mt-0.5">
+                  每月递减金额: ¥{{ formatMoney(loanResults.monthlyDecrease) }}
+                </span>
+              </div>
+
+              <!-- 月供利息 -->
+              <div class="grid grid-cols-2 gap-4 border-t border-stone-200 pt-3">
+                <div>
+                  <span class="text-xs text-stone-500 block">首月还款利息</span>
+                  <span class="text-base font-bold text-stone-700">¥{{ formatMoney(loanResults.firstMonthInterest) }}</span>
+                </div>
+                <div>
+                  <span class="text-xs text-stone-500 block">月均偿还利息</span>
+                  <span class="text-base font-bold text-stone-700">¥{{ formatMoney(loanResults.averageMonthlyInterest) }}</span>
+                </div>
+              </div>
+
+              <!-- 累计总额 -->
+              <div class="grid grid-cols-2 gap-4 border-t border-stone-200 pt-3">
+                <div>
+                  <span class="text-xs text-stone-500 block">累计支付利息</span>
+                  <span class="text-base font-bold text-stone-700">¥{{ formatMoney(loanResults.totalInterest) }}</span>
+                </div>
+                <div>
+                  <span class="text-xs text-stone-500 block">总累计还款额</span>
+                  <span class="text-base font-bold text-stone-700">¥{{ formatMoney(loanResults.totalRepayment) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-6">
+            <button type="button" @click="showSchedule = !showSchedule"
+                    class="w-full py-2.5 px-4 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-sm font-semibold transition-all shadow-sm flex items-center justify-center gap-2 outline-none">
+              <span>{{ showSchedule ? '隐藏年度还款明细' : '查看年度还款明细' }}</span>
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 transform transition-transform" :class="showSchedule ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 折叠自然年摊销明细 -->
+      <div v-show="showSchedule" class="mt-6 border-t border-stone-100 pt-6 transition-all duration-300" v-if="loanResults">
+        <h3 class="text-sm font-bold text-stone-800 mb-3 flex items-center gap-2">
+          年度还款摊销明细
+          <span class="text-xs font-normal text-slate-500">(按还款年度累计汇总)</span>
+        </h3>
+        <div class="overflow-x-auto max-h-96 overflow-y-auto border border-stone-200 rounded-lg">
+          <table class="w-full text-left border-collapse min-w-[500px]">
+            <thead class="bg-stone-50 sticky top-0 border-b border-stone-200">
+              <tr class="text-xs text-slate-500">
+                <th class="py-2.5 px-4 font-semibold w-16">年度</th>
+                <th class="py-2.5 px-4 font-semibold">年度总还款 (元)</th>
+                <th class="py-2.5 px-4 font-semibold">年度偿还本金 (元)</th>
+                <th class="py-2.5 px-4 font-semibold">年度偿还利息 (元)</th>
+                <th class="py-2.5 px-4 font-semibold">剩余还款本金 (元)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-sm">
+              <tr v-for="y in loanResults.yearlySchedule" :key="y.year" class="hover:bg-stone-50 transition-colors">
+                <td class="py-2 px-4 text-stone-900 font-medium font-mono">第 {{ y.year }} 年</td>
+                <td class="py-2 px-4 text-stone-800 font-mono">¥{{ formatMoney(y.payment) }}</td>
+                <td class="py-2 px-4 text-amber-700 font-mono font-medium">¥{{ formatMoney(y.principal) }}</td>
+                <td class="py-2 px-4 text-stone-500 font-mono">¥{{ formatMoney(y.interest) }}</td>
+                <td class="py-2 px-4 text-stone-400 font-mono">¥{{ formatMoney(y.remainingBalance) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Data Tables Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
+      <!-- 资产 (属于收入/资产方向流：使用雅致金沙暖色主题) -->
+      <data-table
+        title="资产"
+        :items="currentData.assets"
+        :theme="{ headerBg: 'bg-amber-50/40', border: 'border-amber-200/50', text: 'text-amber-900', badgeBg: 'bg-amber-100/80', focus: 'focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20', addBtn: 'hover:border-amber-300 hover:text-amber-800 hover:bg-amber-50/50' }"
+        @add="addItem('assets')"
+        @remove="removeItem('assets', $event)">
+      </data-table>
+
+      <!-- 一次性支出 (属于支出方向流：使用冷静石暖灰色主题) -->
+      <data-table
+        title="一次性支出项"
+        :items="currentData.oneTimeExpenses"
+        :theme="{ headerBg: 'bg-stone-50', border: 'border-stone-200', text: 'text-stone-800', badgeBg: 'bg-stone-200/60', focus: 'focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20', addBtn: 'hover:border-stone-300 hover:text-stone-800 hover:bg-stone-50/50' }"
+        @add="addItem('oneTimeExpenses')"
+        @remove="removeItem('oneTimeExpenses', $event)">
+      </data-table>
+
+      <!-- 月度收入 (属于收入/资产方向流：使用雅致金沙暖色主题) -->
+      <data-table
+        title="月度收入项"
+        :items="currentData.monthlyIncomes"
+        :theme="{ headerBg: 'bg-amber-50/40', border: 'border-amber-200/50', text: 'text-amber-900', badgeBg: 'bg-amber-100/80', focus: 'focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20', addBtn: 'hover:border-amber-300 hover:text-amber-800 hover:bg-amber-50/50' }"
+        @add="addItem('monthlyIncomes')"
+        @remove="removeItem('monthlyIncomes', $event)">
+      </data-table>
+
+      <!-- 月度支出 (属于支出方向流：使用冷静石暖灰色主题) -->
+      <data-table
+        title="月度支出项"
+        :items="currentData.monthlyExpenses"
+        :theme="{ headerBg: 'bg-stone-50', border: 'border-stone-200', text: 'text-stone-800', badgeBg: 'bg-stone-200/60', focus: 'focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20', addBtn: 'hover:border-stone-300 hover:text-stone-800 hover:bg-stone-50/50' }"
+        @add="addItem('monthlyExpenses')"
+        @remove="removeItem('monthlyExpenses', $event)">
+      </data-table>
+    </div>
+
+    <!-- Charts Section -->
+    <h2 class="text-xl font-bold text-stone-900 mb-6 tracking-wide">可视化分析</h2>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-stone-200">
+        <div id="chart-balance" style="width: 100%; height: 350px;"></div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-stone-200">
+        <div id="chart-monthly" style="width: 100%; height: 350px;"></div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-stone-200">
+        <div id="chart-assets-pie" style="width: 100%; height: 350px;"></div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-stone-200">
+        <div id="chart-expenses-pie" style="width: 100%; height: 350px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/app.js"></script>
+</body>
+</html>
