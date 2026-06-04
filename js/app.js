@@ -15,9 +15,9 @@ const defaultScenarios = [
     assets: [
       { id: 'a1', name: '现金', amount: 400000, note: '' },
       { id: 'a2', name: '公积金余额', amount: 360000, note: '' },
-      { id: 'a3', name: '应收', amount: 0, note: '黄仪创 34000' },
-      { id: 'a4', name: '应收', amount: 0, note: '黄炳富 43000' },
-      { id: 'a5', name: '拆迁款', amount: 0, note: '200000' }
+      { id: 'a3', name: '应收', amount: 0, note: '34000' },
+      { id: 'a4', name: '应收', amount: 0, note: '43000' },
+      { id: 'a5', name: '应收', amount: 0, note: '200000' }
     ],
     oneTimeExpenses: [
       { id: 'o1', name: '首付', amount: 350000, note: '房贷160 万' },
